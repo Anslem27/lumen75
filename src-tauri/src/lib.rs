@@ -314,6 +314,7 @@ async fn read_parts(app: tauri::AppHandle, state: tauri::State<'_, AppState>, pa
                 Some(b) => Some(b),
                 None => kb.get_battery()?,
             });
+            set_battery_tooltip(&app, s.battery.flatten());
         }
         if custom {
             next("per-key colours");
@@ -343,8 +344,17 @@ struct ReadProgress {
 }
 
 #[tauri::command]
-async fn read_battery(state: tauri::State<'_, AppState>) -> std::result::Result<Option<u8>, String> {
-    with_kb(state, |kb| kb.get_battery()).await
+async fn read_battery(app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> std::result::Result<Option<u8>, String> {
+    let battery = with_kb(state, |kb| kb.get_battery()).await;
+    set_battery_tooltip(&app, battery.as_ref().ok().copied().flatten());
+    battery
+}
+
+fn set_battery_tooltip(app: &tauri::AppHandle, battery: Option<u8>) {
+    if let Some(tray) = app.tray_by_id("main") {
+        let tooltip = battery.map_or_else(|| "Lumen75".to_string(), |n| format!("Lumen75 · Battery {n}%"));
+        let _ = tray.set_tooltip(Some(tooltip));
+    }
 }
 
 #[derive(Deserialize)]

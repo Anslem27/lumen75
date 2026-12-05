@@ -34,6 +34,8 @@ pub enum Mode {
     Ripple,
     /// The whole board pulses with the bass.
     Pulse,
+    /// A travelling colour wave with a sharp bass-triggered flash.
+    BassWave,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,6 +59,13 @@ pub struct Settings {
     /// 0.05 - 1: how bright the lights get at full level.
     #[serde(default = "full_brightness")]
     pub brightness: f32,
+    /// Wave cycles per second.
+    #[serde(default = "default_wave_speed")]
+    pub wave_speed: f32,
+}
+
+fn default_wave_speed() -> f32 {
+    0.65
 }
 
 fn full_brightness() -> f32 {
@@ -74,6 +83,7 @@ impl Default for Settings {
             colors: Vec::new(),
             device: None,
             brightness: 1.0,
+            wave_speed: default_wave_speed(),
         }
     }
 }
@@ -114,6 +124,8 @@ pub struct Analyzer {
     levels: Vec<f32>,
     /// Loudest band of the last few seconds (dB): the automatic level.
     reference_db: f32,
+    bass_floor: f32,
+    bass_pulse: f32,
 }
 
 impl Analyzer {
@@ -127,6 +139,8 @@ impl Analyzer {
             sample_rate: sample_rate as f32,
             levels: vec![0.0; bands],
             reference_db: SILENCE_DB,
+            bass_floor: 0.0,
+            bass_pulse: 0.0,
         }
     }
 
@@ -168,6 +182,16 @@ impl Analyzer {
             };
             *level = if target > *level { target } else { (*level - fall).max(target) };
         }
+        if s.mode == Mode::BassWave {
+            let low = (40.0 / bin_hz).ceil() as usize;
+            let high = ((160.0 / bin_hz).floor() as usize + 1).min(FFT_SIZE / 2);
+            let bass = buf[low.min(high)..high].iter().map(|v| v.norm()).fold(0.0f32, f32::max)
+                / (FFT_SIZE as f32 / 4.0);
+            let rise = (bass - self.bass_floor - 0.002).max(0.0);
+            self.bass_floor += (bass - self.bass_floor) * 0.17;
+            self.bass_pulse = (self.bass_pulse * 0.48).max((rise * s.gain * 20.0).min(1.0));
+            self.levels[0] = self.bass_pulse;
+        }
         &self.levels
     }
 }
@@ -199,7 +223,7 @@ pub fn bands(mode: Mode) -> usize {
         Mode::Spectrum => 11,
         Mode::Mirror => 6,
         Mode::Ripple => 8,
-        Mode::Pulse => 4,
+        Mode::Pulse | Mode::BassWave => 4,
     }
 }
 
@@ -256,6 +280,23 @@ pub fn render(leds: &[Led], levels: &[f32], s: &Settings, t: f32) -> Vec<(Rgb, V
                 if (ring as f32) < loud * n as f32 {
                     put(ring, band_color(ring, 1.0 - 0.5 * ring as f32 / n as f32), l.index);
                 }
+            }
+        }
+        Mode::BassWave => {
+            let pulse = levels.first().copied().unwrap_or(0.0);
+            let body = levels.iter().skip(1).copied().fold(0.0f32, f32::max) * 0.12;
+            let v = (body + pulse).min(1.0);
+            let travel = t * s.wave_speed.clamp(0.1, 2.0);
+            const GROUPS: f32 = 6.0;
+            for l in leds {
+                let band = ((l.x - travel).rem_euclid(1.0) * GROUPS) as usize;
+                let phase = band as f32 / GROUPS;
+                let color = if s.colorful {
+                    hsv(phase + t * 0.14, v)
+                } else {
+                    scale(spread(mine, 1.0 - (2.0 * phase - 1.0).abs()), v)
+                };
+                put(band, color, l.index);
             }
         }
         Mode::Pulse => {
@@ -539,7 +580,7 @@ mod tests {
     #[test]
     fn every_mode_fits_the_frame_budget_at_any_level() {
         let leds = leds();
-        for mode in [Mode::Spectrum, Mode::Mirror, Mode::Ripple, Mode::Pulse] {
+        for mode in [Mode::Spectrum, Mode::Mirror, Mode::Ripple, Mode::Pulse, Mode::BassWave] {
             for colorful in [true, false] {
                 for level in [0.0, 0.3, 0.7, 1.0] {
                     let s = Settings { mode, colorful, ..Settings::default() };
