@@ -130,9 +130,11 @@ export interface MacroSave {
   count: number;
 }
 
-export type AudioMode = "spectrum" | "mirror" | "ripple" | "pulse";
+export type AudioMode = "spectrum" | "mirror" | "ripple" | "pulse" | "basswave";
 
 export interface AudioSettings {
+  /** Bass Wave cycles per second. Older presets may omit it. */
+  wave_speed?: number;
   mode: AudioMode;
   /** 0.2 - 4.0 */
   gain: number;
