@@ -22,6 +22,7 @@ const MODES: { id: AudioMode; label: string; help: string }[] = [
   { id: "spectrum", label: "Spectrum", help: "Bars rise from the bottom, bass on the left" },
   { id: "mirror", label: "Mirror", help: "Bars from the middle outwards, bass in the middle" },
   { id: "ripple", label: "Ripple", help: "Rings spread from the centre with the loudness" },
+  { id: "basswave", label: "Bass Wave", help: "Colors travel across the keys and flash on bass hits" },
   { id: "pulse", label: "Pulse", help: "The whole board pulses with the bass" },
 ];
 
@@ -39,6 +40,7 @@ const DEFAULTS: AudioSettings = {
   ],
   device: null,
   brightness: 1,
+  wave_speed: 0.65,
 };
 const DEFAULT_DEVICE = "__default__";
 
@@ -215,7 +217,7 @@ export function AudioPage({ catalog }: { catalog: Catalog }) {
           <CardContent className="pt-6">
             <div className="grid gap-6 md:grid-cols-3">
               <Level
-                label="Gain"
+                label={settings.mode === "basswave" ? "Bass punch" : "Gain"}
                 value={settings.gain}
                 min={0.2}
                 max={4}
@@ -223,7 +225,17 @@ export function AudioPage({ catalog }: { catalog: Catalog }) {
                 text={settings.gain.toFixed(1)}
                 onChange={(v) => set({ gain: v })}
               />
-              <Level
+              {settings.mode === "basswave" ? (
+                <Level
+                  label="Wave speed"
+                  value={settings.wave_speed ?? 0.65}
+                  min={0.1}
+                  max={2}
+                  step={0.05}
+                  text={`${(settings.wave_speed ?? 0.65).toFixed(2)} cycles/s`}
+                  onChange={(v) => set({ wave_speed: v })}
+                />
+              ) : <Level
                 label="Smoothness"
                 value={settings.smoothness}
                 min={0}
@@ -231,7 +243,7 @@ export function AudioPage({ catalog }: { catalog: Catalog }) {
                 step={1}
                 text={String(settings.smoothness)}
                 onChange={(v) => set({ smoothness: v })}
-              />
+              />}
               <Level
                 label="Brightness"
                 value={settings.brightness}
@@ -268,7 +280,7 @@ export function AudioPage({ catalog }: { catalog: Catalog }) {
             </div>
             <PresetBar
               title="My presets"
-              saves="these audio settings: mode, gain, smoothness and colours"
+              saves="the current audio mode, controls and colours"
               items={mine.map((p) => ({
                 name: p.name,
                 swatch: p.settings.colorful ? ["#ff0000", "#ffff00", "#00ff00", "#0080ff", "#ff00ff"] : p.settings.colors.map(toHex),
